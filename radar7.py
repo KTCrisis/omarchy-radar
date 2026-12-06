@@ -108,6 +108,7 @@ class World:
         self.phones = 0           # probable phones seen in BLE advertisements
         self.status = {"wifi": "…", "bt": "…", "phone": "…", "fw": "…"}
         self.refused = {}         # (src, proto, port, iface) -> [count, first, last]
+        self.known = {}           # saved Wi-Fi profiles: ssid -> security class
         self.bt_events = []       # (time, device, what)
         self.stop = threading.Event()
 
@@ -155,7 +156,59 @@ def wifi_security(flags, wpa, rsn):
     return "open"
 
 
-def wifi_loop(w):
+def known_networks(bus):
+    """Security of the Wi-Fi profiles saved in NetworkManager, by SSID, as a class
+    (open, wep, owe, personal, enterprise). Read from the profiles only, never secrets."""
+    out = {}
+    try:
+        st = dbus.Interface(bus.get_object(NM, "/org/freedesktop/NetworkManager/Settings"), NM + ".Settings")
+        for c in st.ListConnections():
+            cfg = dbus.Interface(bus.get_object(NM, c), NM + ".Settings.Connection").GetSettings()
+            wl = cfg.get("802-11-wireless")
+            if not wl or "ssid" not in wl:
+                continue
+            ssid = bytes(wl["ssid"]).decode("utf-8", "replace")
+            km = str(cfg.get("802-11-wireless-security", {}).get("key-mgmt", ""))
+            out[ssid] = ("open" if not km else "wep" if km == "none" else "owe" if km == "owe"
+                         else "enterprise" if km.startswith("wpa-eap") or km == "ieee8021x" else "personal")
+    except dbus.DBusException:
+        pass
+    return out
+
+
+SEC_CLASS = {"open": "open", "WEP": "wep", "OWE": "owe", "enterprise": "enterprise",
+             "WPA": "personal", "WPA2": "personal", "WPA3": "personal", "WPA2/3": "personal"}
+WEAK = {"open", "wep"}
+
+
+def twins(groups, known):
+    """Possible evil twins, by SSID: {ssid: (level, reason)}. Nothing is stored; each call
+    looks at what is in the air now and at the saved profiles.
+      open_twin        the same name announced open (or WEP) and protected
+      enterprise_twin  the same name announced as enterprise and as a shared password
+      known_downgrade  a saved network seen weaker than its profile (the classic lure)
+    WPA2 beside WPA3 is the usual transition mode and is not flagged."""
+    out = {}
+    hidden = {L("(caché)", "(hidden)")}
+    for g in groups:
+        if g[0].kind != "wifi" or g[0].name in hidden:
+            continue
+        name = g[0].name
+        classes = {SEC_CLASS.get(m.sec, "personal") for m in g}
+        saved = known.get(name)
+        if saved in ("personal", "enterprise", "owe") and classes & WEAK:
+            out[name] = ("high", "known_downgrade")
+        elif saved == "enterprise" and "personal" in classes:
+            out[name] = ("high", "known_downgrade")
+        elif classes & WEAK and classes - WEAK:
+            out[name] = ("high", "open_twin")
+        elif "enterprise" in classes and "personal" in classes:
+            out[name] = ("high", "enterprise_twin")
+    return out
+
+
+def wifi_loop(w, passive=False):
+    """passive: read what NetworkManager already knows, never ask the card for a scan."""
     try:
         bus = dbus.SystemBus(private=True)
         nm = dbus.Interface(bus.get_object(NM, "/org/freedesktop/NetworkManager"), NM)
@@ -173,9 +226,12 @@ def wifi_loop(w):
     except dbus.DBusException as e:
         w.status["wifi"] = L("NetworkManager absent", "NetworkManager missing")
         return
-    last_scan = 0.0
+    last_scan = last_known = 0.0
     while not w.stop.is_set():
-        if time.monotonic() - last_scan > 12:
+        if time.monotonic() - last_known > 60:
+            w.known = known_networks(bus)
+            last_known = time.monotonic()
+        if not passive and time.monotonic() - last_scan > 12:
             try:
                 wl.RequestScan({})
             except dbus.DBusException:
@@ -437,7 +493,13 @@ def arrow(t):
     return "▲" if t > 0 else "▼" if t < 0 else " "
 
 
-def draw_radar(scr, w, items, sel_keys, sweep, x0, width, height):
+TWIN_LABEL = {"open_twin": L("copie ouverte d'un réseau protégé", "open copy of a protected network"),
+              "enterprise_twin": L("copie à mot de passe d'un réseau d'entreprise", "shared-password copy of an enterprise network"),
+              "known_downgrade": L("plus faible que ton réseau enregistré", "weaker than your saved network")}
+
+
+def draw_radar(scr, w, items, sel_keys, sweep, x0, width, height, tw=None):
+    tw = tw or {}
     cy = height // 2
     R = max(3, min(height // 2 - 1, width // 4 - 1))
     cx = x0 + width // 2
@@ -479,7 +541,7 @@ def draw_radar(scr, w, items, sel_keys, sweep, x0, width, height):
             put(scr, y, x - 1, "[" + glyph(s.kind) + "]", curses.color_pair(C_SEL) | curses.A_BOLD)
             label = label or (y, x, s.name)
         else:
-            col = C_CELL if s.sec == "open" else kcol(s.kind)
+            col = C_HOT if (s.kind == "wifi" and s.name in tw) else C_CELL if s.sec == "open" else kcol(s.kind)
             attr = curses.color_pair(col) | (curses.A_BOLD if glow < 1.2 else (0 if glow < 3 else curses.A_DIM))
             put(scr, y, x, glyph(s.kind), attr)
     if label:
@@ -488,6 +550,11 @@ def draw_radar(scr, w, items, sel_keys, sweep, x0, width, height):
     # top lines: phones counted from BLE, and the phone's cell (far away, no bearing here)
     put(scr, 0, x0 + 1, (L("≈ %d téléphone%s à proximité", "≈ %d phone%s nearby") % (w.phones, "s" if w.phones > 1 else "")),
         curses.color_pair(C_BT) | curses.A_BOLD)
+    if tw:
+        name, (lvl, why) = next(iter(tw.items()))
+        more = L("  (+%d autres)", "  (+%d more)") % (len(tw) - 1) if len(tw) > 1 else ""
+        put(scr, 2, x0 + 1, L("⚠ sosie possible : %s, %s%s", "⚠ possible evil twin: %s, %s%s") % (name[:24], TWIN_LABEL[why], more),
+            curses.color_pair(C_HOT) | curses.A_BOLD)
     if w.cell:
         lab, dbm = w.cell
         put(scr, 1, x0 + 1, L("antenne %s  %s  %s", "cell %s  %s  %s") % (lab, bars(dbm, -125, -75, 6), "%d dBm" % dbm if dbm is not None else "?"),
@@ -517,7 +584,8 @@ def row_id(row):
     return (row[0], row[1])
 
 
-def draw_list(scr, rows, sel, x0, width, height, top):
+def draw_list(scr, rows, sel, x0, width, height, top, tw=None):
+    tw = tw or {}
     put(scr, 0, x0, "SOURCE".ljust(26) + "  dBm    dist", curses.color_pair(C_DIM) | curses.A_BOLD)
     nrows = height - 3
     for i, row in enumerate(rows[top: top + nrows]):
@@ -535,7 +603,9 @@ def draw_list(scr, rows, sel, x0, width, height, top):
             sec = ""
             if s.kind == "wifi":
                 secs = sorted({m.sec for m in g if m.sec})
-                sec = ("⚠ " + SEC_LABEL["open"] if "open" in secs else "/".join(SEC_LABEL.get(x, x) for x in secs)).ljust(10)
+                sec = ("⚠ " + SEC_LABEL["open"] if "open" in secs else "/".join(SEC_LABEL.get(x, x) for x in secs)).ljust(11)
+                if s.name in tw:
+                    sec = (L("⚠ SOSIE", "⚠ TWIN")).ljust(11)
             line = "%s%s %-22s %5s %7s %s %s%s" % (more, glyph(s.kind), name[:22],
                    "%d" % round(s.dbm) if s.dbm is not None else "?", fmt_m(s.dist), arrow(s.trend),
                    sec, " ".join(b for b in bands if b))
@@ -547,6 +617,8 @@ def draw_list(scr, rows, sel, x0, width, height, top):
         attr = curses.color_pair(kcol(s.kind))
         if s.kind == "wifi" and any(m.sec == "open" for m in (row[2] if kind_row == "group" else [s])):
             attr = curses.color_pair(C_CELL)
+        if s.kind == "wifi" and s.name in tw:
+            attr = curses.color_pair(C_HOT) | curses.A_BOLD
         if sel is not None and row_id(row) == sel:
             attr = curses.color_pair(C_SEL) | curses.A_REVERSE
         put(scr, y, x0, line.ljust(width - 1)[: width - 1], attr)
@@ -647,7 +719,7 @@ def bottom_bar(scr, H, W, help_txt, status):
         put(scr, H - 1, W - len(st) - 2, st, curses.color_pair(C_DIM))
 
 
-def main(scr):
+def main(scr, demo=False):
     locale.setlocale(locale.LC_ALL, "")
     curses.curs_set(0)
     try:
@@ -658,7 +730,7 @@ def main(scr):
     scr.keypad(True)
     colors()
     w = World()
-    for fn in (wifi_loop, bt_loop, phone_loop, firewall_loop):
+    for fn in ((demo_loop,) if demo else (wifi_loop, bt_loop, phone_loop, firewall_loop)):
         threading.Thread(target=fn, args=(w,), daemon=True).start()
     show = {"wifi", "bt"}
     sel, hunt_key, top = None, None, 0
@@ -673,7 +745,9 @@ def main(scr):
             last = now
             items = w.snapshot(show)
             by_key = {s.key: s for s in items}
-            rows = build_rows(w.groups(items), open_groups)
+            groups_now = w.groups(items)
+            tw = twins(groups_now, w.known) if "wifi" in show else {}
+            rows = build_rows(groups_now, open_groups)
             pick = [i for i, r in enumerate(rows) if r[0] != "title"]
             ids = [row_id(rows[i]) for i in pick]
             if sel not in ids:
@@ -727,7 +801,7 @@ def main(scr):
                 if row is not None:
                     sel_keys = {m.key for m in row[2]} if row[0] == "group" else {row[1]}
                 rw = max(30, int(W * 0.55)) if W >= 90 else W
-                draw_radar(scr, w, items, sel_keys, sweep, 0, rw, H - 2)
+                draw_radar(scr, w, items, sel_keys, sweep, 0, rw, H - 2, tw)
                 if W >= 90:
                     lw = W - rw - 1
                     nrows = H - 3
@@ -736,7 +810,7 @@ def main(scr):
                         top = max(0, rpos - 1)
                     elif rpos >= top + nrows:
                         top = rpos - nrows + 1
-                    draw_list(scr, rows, sel, rw + 1, lw, H, top)
+                    draw_list(scr, rows, sel, rw + 1, lw, H, top, tw)
                 put(scr, H - 2, 1, L("◆ Wi-Fi  ◆ ouvert  ● Bluetooth  ▲▼ tendance  ·  une seule antenne : l'angle ne dit rien, la distance est approximative", "◆ Wi-Fi  ◆ open  ● Bluetooth  ▲▼ trend  ·  one antenna: the angle means nothing, the distance is rough"),
                     curses.color_pair(C_DIM))
                 bottom_bar(scr, H, W, L("↑↓ choisir  Entrée ouvrir/chasser  v vers moi  w Wi-Fi  b Bluetooth  q quitter", "↑↓ select  Enter open/hunt  v toward me  w Wi-Fi  b Bluetooth  q quit"), status)
@@ -749,7 +823,8 @@ def main(scr):
 
 # ---------------------------------------------------------------- json
 
-LOOPS = {"wifi": wifi_loop, "bt": bt_loop, "phone": phone_loop, "fw": firewall_loop}
+LOOPS = {"wifi": wifi_loop, "wifi-passive": lambda w: wifi_loop(w, passive=True),
+         "bt": bt_loop, "phone": phone_loop, "fw": firewall_loop}
 
 
 def snapshot_json(w, sources):
@@ -757,9 +832,13 @@ def snapshot_json(w, sources):
     now_m, now = time.monotonic(), time.time()
     items = w.snapshot({"wifi", "bt"})
     out_groups = []
-    for g in w.groups(items):
+    gs = w.groups(items)
+    tw = twins(gs, w.known)
+    for g in gs:
+        alert = tw.get(g[0].name) if g[0].kind == "wifi" else None
         out_groups.append({
             "kind": g[0].kind, "name": g[0].name,
+            "alert": None if not alert else {"level": alert[0], "reason": alert[1]},
             "members": [{
                 "key": s.key, "detail": s.detail, "sec": s.sec,
                 "dbm": None if s.dbm is None else round(s.dbm, 1),
@@ -775,7 +854,7 @@ def snapshot_json(w, sources):
         events = [{"time": round(t), "device": d, "what": x} for t, d, x in reversed(w.bt_events)]
     return {
         "time": round(now, 1), "sources": sorted(sources),
-        "status": {k: v for k, v in w.status.items() if k in sources},
+        "status": {k: v for k, v in w.status.items() if k in sources or (k == "wifi" and "wifi-passive" in sources)},
         "phones": w.phones,
         "cell": None if not w.cell else {"label": w.cell[0], "dbm": w.cell[1]},
         "groups": out_groups, "refused": refused, "bt_events": events,
@@ -784,6 +863,7 @@ def snapshot_json(w, sources):
 
 DEMO = [  # fictional sources for screenshots and tests: (kind, name, detail, sec, dbm)
     ("wifi", "Studio", "5 GHz", "WPA3", -48), ("wifi", "Studio", "2.4 GHz", "WPA3", -55),
+    ("wifi", "Studio", "2.4 GHz", "open", -63),                       # an evil twin, for the demo
     ("wifi", "Harbour Cafe", "2.4 GHz", "open", -71), ("wifi", "Station Free Wi-Fi", "5 GHz", "open", -83),
     ("wifi", "Office-North", "5 GHz", "enterprise", -66), ("wifi", "Neighbour_42", "2.4 GHz", "WPA2", -74),
     ("bt", "Headphones", "audio", "", -58), ("bt", "Keyboard", "keyboard", "", -62),
@@ -833,16 +913,16 @@ def cli():
     p = argparse.ArgumentParser(prog="radar7", description="What broadcasts around this machine.")
     p.add_argument("--json", action="store_true", help="print the state as JSON lines instead of the terminal view")
     p.add_argument("--sources", default="wifi,bt,phone,fw",
-                   help="comma list among wifi, bt, phone, fw (default: all); --json only")
+                   help="comma list among wifi, wifi-passive (no scan request), bt, phone, fw (default: wifi,bt,phone,fw); --json only")
     p.add_argument("--interval", type=float, default=1.0, help="seconds between JSON lines (default 1)")
-    p.add_argument("--demo", action="store_true", help="fictional sources instead of the radios (--json only)")
+    p.add_argument("--demo", action="store_true", help="fictional sources instead of the radios")
     a = p.parse_args()
     if a.json:
         sources = [x for x in a.sources.split(",") if x in LOOPS]
         run_json(sources, max(0.2, a.interval), a.demo)
         return
     os.environ.setdefault("ESCDELAY", "25")
-    curses.wrapper(main)
+    curses.wrapper(main, a.demo)
 
 
 if __name__ == "__main__":
