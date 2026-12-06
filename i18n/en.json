@@ -34,5 +34,15 @@
   "twin.line": "Possible evil twin: %1, %2",
   "twin.open_twin": "open copy of a protected network",
   "twin.enterprise_twin": "shared-password copy of an enterprise network",
-  "twin.known_downgrade": "weaker than your saved network"
+  "twin.known_downgrade": "weaker than your saved network",
+  "list.hint": "↑↓ select · Enter or click to hunt a source",
+  "hunt.title": "Hunt  %1",
+  "hunt.gone": "The source has gone quiet.",
+  "hunt.warmer": "warmer",
+  "hunt.colder": "colder",
+  "hunt.steady": "steady",
+  "hunt.far": "far",
+  "hunt.near": "very near",
+  "hunt.peak": "▲ peak %1 dBm, %2 ago",
+  "hunt.hint": "Walk around with the laptop: the signal rises as you get closer, and the ▲ keeps the best spot so far. Esc returns to the radar."
 }

@@ -34,5 +34,15 @@
   "twin.line": "Sosie possible : %1, %2",
   "twin.open_twin": "copie ouverte d'un réseau protégé",
   "twin.enterprise_twin": "copie à mot de passe d'un réseau d'entreprise",
-  "twin.known_downgrade": "plus faible que ton réseau enregistré"
+  "twin.known_downgrade": "plus faible que ton réseau enregistré",
+  "list.hint": "↑↓ choisir · Entrée ou clic pour chasser une source",
+  "hunt.title": "Chasse  %1",
+  "hunt.gone": "La source ne se fait plus entendre.",
+  "hunt.warmer": "plus chaud",
+  "hunt.colder": "plus froid",
+  "hunt.steady": "stable",
+  "hunt.far": "loin",
+  "hunt.near": "tout près",
+  "hunt.peak": "▲ pic %1 dBm, il y a %2",
+  "hunt.hint": "Déplace-toi avec le portable : le signal monte quand tu t'approches, et le ▲ garde le meilleur endroit. Échap revient au radar."
 }

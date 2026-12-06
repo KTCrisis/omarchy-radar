@@ -14,8 +14,10 @@ Bluetooth devices, and the connections your firewall refused.
 - **Panel**: an animated radar (Wi-Fi above the axis, Bluetooth below), the nearest sources
   with signal, rough distance, trend and security (open networks in the theme's warning
   colour), and **Toward me** (key `v`): refused connections and Bluetooth link changes.
-- **Terminal view**: the same engine as a curses radar, with a hunt mode to walk towards
-  one source.
+- **Hunt** (Enter or a click on a source): follow one device's signal while walking with the
+  laptop, to find lost earbuds or a keyboard: live dBm and distance, a far-to-near gauge, the
+  trend over 5 s, the best spot so far and a two-minute curve. Esc returns to the radar.
+- **Terminal view**: the same engine as a curses radar, with the same hunt mode.
 
 Everything is read the ordinary way: NetworkManager's scan, BlueZ discovery, the kernel log.
 Nothing is sniffed and nothing is stored: no monitor mode, no probe requests, phones counted

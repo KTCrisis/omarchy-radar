@@ -40,6 +40,60 @@ Panel {
   }
 
   property bool toward: false
+
+  // Hunt: follow one source's signal while walking with the laptop (Enter or a click on a row).
+  property int cursor: -1
+  property string huntKey: ""
+  property string huntName: ""
+  property string huntKind: ""
+  property var huntHist: []            // [{t, dbm}], one sample a second, 2 minutes kept
+  readonly property bool hunting: huntKey !== ""
+  readonly property var huntMember: {
+    var gs = radar.groups
+    for (var i = 0; i < gs.length; i++)
+      for (var j = 0; j < gs[i].members.length; j++)
+        if (gs[i].members[j].key === huntKey) return gs[i].members[j]
+    return null
+  }
+  readonly property real huntPeak: {
+    var p = -200
+    for (var i = 0; i < huntHist.length; i++) p = Math.max(p, huntHist[i].dbm)
+    return p
+  }
+  readonly property real huntPeakTime: {
+    for (var i = huntHist.length - 1; i >= 0; i--) if (huntHist[i].dbm === huntPeak) return huntHist[i].t
+    return 0
+  }
+
+  function startHunt(i) {
+    var g = topGroups[i]
+    if (!g) return
+    huntKey = g.members[0].key
+    huntName = g.name
+    huntKind = g.kind
+    huntHist = []
+  }
+  function stopHunt() { huntKey = ""; huntHist = [] }
+  function recordHunt() {
+    var m = huntMember
+    if (!hunting || !m || m.dbm === null) return
+    var h = huntHist.slice(-119)
+    h.push({ t: Date.now() / 1000, dbm: m.dbm })
+    huntHist = h
+  }
+  // Least-squares slope of the last 5 s, in dB per second.
+  function huntSlope() {
+    var h = huntHist, end = h.length ? h[h.length - 1].t : 0, pts = []
+    for (var i = 0; i < h.length; i++) if (end - h[i].t <= 5) pts.push(h[i])
+    if (pts.length < 3) return 0
+    var mt = 0, mv = 0
+    for (i = 0; i < pts.length; i++) { mt += pts[i].t; mv += pts[i].dbm }
+    mt /= pts.length; mv /= pts.length
+    var num = 0, den = 0
+    for (i = 0; i < pts.length; i++) { num += (pts[i].t - mt) * (pts[i].dbm - mv); den += (pts[i].t - mt) * (pts[i].t - mt) }
+    return den === 0 ? 0 : num / den
+  }
+  function frac(dbm) { return Math.max(0, Math.min(1, (dbm + 100) / 65)) }
   property real sweep: 0
   readonly property bool animate: Style.duration(1000) > 0
   readonly property var topGroups: radar.groups.slice(0, 9)
@@ -64,6 +118,8 @@ Panel {
 
   onOpenedChanged: if (opened) {
     toward = false
+    cursor = -1
+    stopHunt()
     Qt.callLater(function() { if (panel.loadedContent) panel.loadedContent.forceActiveFocus() })
   }
 
@@ -115,9 +171,14 @@ Panel {
     content: PanelKeyCatcher {
       implicitHeight: column.implicitHeight
       anchors.fill: parent
-      onCloseRequested: root.close()
+      onCloseRequested: { if (root.hunting) root.stopHunt(); else root.close() }
+      onMoveRequested: function(dx, dy) {
+        if (root.hunting || root.toward || dy === 0) return
+        root.cursor = Math.max(0, Math.min(root.topGroups.length - 1, root.cursor + dy))
+      }
+      onActivateRequested: { if (!root.hunting && !root.toward && root.cursor >= 0) root.startHunt(root.cursor) }
       onTabRequested: function(direction) { root.switchPanel(direction) }
-      onTextKey: function(t) { if (t === "v" || t === "V") root.toward = !root.toward }
+      onTextKey: function(t) { if (!root.hunting && (t === "v" || t === "V")) root.toward = !root.toward }
 
       Column {
         id: column
@@ -162,7 +223,7 @@ Panel {
         // ---------------------------------------------------------------- radar
         Canvas {
           id: canvas
-          visible: !root.toward
+          visible: !root.toward && !root.hunting
           width: parent.width
           height: Math.round(width * 0.62)
           renderStrategy: Canvas.Cooperative
@@ -215,12 +276,12 @@ Panel {
             ctx.fillStyle = root.foreground
             ctx.beginPath(); ctx.arc(cx, cy, 2.5, 0, 2 * Math.PI); ctx.fill()
           }
-          Connections { target: radar; function onGroupsChanged() { canvas.requestPaint() } }
+          Connections { target: radar; function onGroupsChanged() { canvas.requestPaint(); root.recordHunt() } }
           Connections { target: root; function onSweepChanged() { canvas.requestPaint() } }
         }
 
         Text {
-          visible: !root.toward
+          visible: !root.toward && !root.hunting
           width: parent.width
           textFormat: Text.PlainText
           wrapMode: Text.WordWrap
@@ -232,15 +293,31 @@ Panel {
 
         // ---------------------------------------------------------------- nearest sources
         Column {
-          visible: !root.toward
+          visible: !root.toward && !root.hunting
           width: parent.width
           spacing: Style.space(3)
           Repeater {
             model: root.topGroups
             delegate: Item {
+              id: row
               required property var modelData
+              required property int index
               width: parent ? parent.width : 0
               height: nameText.implicitHeight
+              Rectangle {
+                anchors.fill: parent
+                anchors.margins: -Style.space(2)
+                radius: Style.space(3)
+                color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.08)
+                visible: root.cursor === row.index || rowMouse.containsMouse
+              }
+              MouseArea {
+                id: rowMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: { root.cursor = row.index; root.startHunt(row.index) }
+              }
               readonly property var best: modelData.members[0]
               readonly property bool open: root.isOpen(modelData)
               readonly property bool twin: modelData.alert !== null && modelData.alert !== undefined
@@ -281,8 +358,165 @@ Panel {
           }
         }
 
+        Text {
+          visible: !root.toward && !root.hunting
+          width: parent.width
+          textFormat: Text.PlainText
+          text: strings.t("list.hint")
+          color: root.dim
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+
+        // ---------------------------------------------------------------- hunt
+        Column {
+          id: hunt
+          visible: root.hunting
+          width: parent.width
+          spacing: Style.space(8)
+          readonly property var m: root.huntMember
+          readonly property color tint: root.huntKind === "wifi" ? root.wifiColor : root.btColor
+          readonly property real slope: { root.huntHist; return root.huntSlope() }
+
+          Text {
+            width: parent.width
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+            text: strings.t("hunt.title").arg((root.huntKind === "wifi" ? "◆ " : "● ") + root.huntName)
+            color: hunt.tint
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.subtitle
+            font.bold: true
+          }
+          Text {
+            visible: hunt.m === null
+            textFormat: Text.PlainText
+            text: strings.t("hunt.gone")
+            color: root.dim
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.body
+          }
+          Row {
+            visible: hunt.m !== null
+            spacing: Style.space(16)
+            Text {
+              textFormat: Text.PlainText
+              text: hunt.m && hunt.m.dbm !== null ? Math.round(hunt.m.dbm) + " dBm" : "?"
+              color: root.foreground
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.display
+              font.bold: true
+            }
+            Column {
+              anchors.verticalCenter: parent.verticalCenter
+              Text {
+                textFormat: Text.PlainText
+                text: "≈ " + root.fmtDist(hunt.m ? hunt.m.dist : null)
+                color: root.foreground
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.body
+              }
+              Text {
+                textFormat: Text.PlainText
+                text: (hunt.slope > 0.3 ? strings.t("hunt.warmer") : hunt.slope < -0.3 ? strings.t("hunt.colder") : strings.t("hunt.steady"))
+                      + "  " + (hunt.slope >= 0 ? "+" : "") + Commons.I18n.formatNumber(hunt.slope, 1) + " dB/s"
+                color: hunt.slope > 0.3 ? root.urgent : hunt.slope < -0.3 ? root.wifiColor : root.dim
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.bodySmall
+                font.bold: true
+              }
+            }
+          }
+          // gauge from far to very near, with the best reading so far
+          Item {
+            visible: hunt.m !== null
+            width: parent.width
+            height: Style.space(30)
+            Rectangle {
+              id: track
+              y: Style.space(8)
+              width: parent.width
+              height: Style.space(8)
+              radius: height / 2
+              color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.10)
+              Rectangle {
+                width: hunt.m && hunt.m.dbm !== null ? parent.width * root.frac(hunt.m.dbm) : 0
+                height: parent.height
+                radius: parent.radius
+                color: hunt.m && hunt.m.dbm > -60 ? root.urgent : hunt.tint
+                Behavior on width { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
+              }
+            }
+            Text {
+              visible: root.huntHist.length > 0
+              x: Math.max(0, Math.min(parent.width - width, track.width * root.frac(root.huntPeak) - width / 2))
+              y: track.y + track.height
+              textFormat: Text.PlainText
+              text: "▲"
+              color: root.warning
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+            Text {
+              y: 0 - Style.space(6)
+              textFormat: Text.PlainText
+              text: strings.t("hunt.far")
+              color: root.dim
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+            Text {
+              y: 0 - Style.space(6)
+              anchors.right: parent.right
+              textFormat: Text.PlainText
+              text: strings.t("hunt.near")
+              color: root.dim
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+          }
+          Text {
+            visible: root.huntHist.length > 0
+            textFormat: Text.PlainText
+            text: strings.t("hunt.peak").arg(Math.round(root.huntPeak)).arg(root.ago(root.huntPeakTime))
+            color: root.warning
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.caption
+          }
+          Canvas {
+            id: spark
+            width: parent.width
+            height: Style.space(48)
+            onPaint: {
+              var ctx = getContext("2d")
+              ctx.reset()
+              var h = root.huntHist
+              if (h.length < 2) return
+              ctx.strokeStyle = hunt.tint
+              ctx.lineWidth = 1.5
+              ctx.beginPath()
+              for (var i = 0; i < h.length; i++) {
+                var x = width * i / Math.max(h.length - 1, 30), y = height * (1 - root.frac(h[i].dbm))
+                if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y)
+              }
+              ctx.stroke()
+            }
+            Connections { target: root; function onHuntHistChanged() { spark.requestPaint() } }
+          }
+          Text {
+            width: parent.width
+            wrapMode: Text.WordWrap
+            textFormat: Text.PlainText
+            text: strings.t("hunt.hint")
+            color: root.dim
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.caption
+          }
+        }
+
         // ---------------------------------------------------------------- toward me
         Text {
+          visible: !root.hunting
           width: parent.width
           textFormat: Text.PlainText
           text: strings.t("towardMe") + (radar.refused.length ? "  (" + radar.refused.length + ")" : "") + "   · " + strings.t("towardMe.hint")
