@@ -51,6 +51,8 @@ PROPS = "org.freedesktop.DBus.Properties"
 DMAX = 40.0                   # outer ring, metres
 RINGS = (1, 3, 10, 30)
 STALE = 45.0                  # seconds before a source fades out
+FORGET = 600.0                # seconds before a silent source is dropped: phones rotate their
+                              # Bluetooth address every ~15 min, a crowded place adds hundreds an hour
 EMA = 0.35                    # smoothing of signal readings
 
 
@@ -147,6 +149,8 @@ class World:
     def snapshot(self, show):
         now = time.monotonic()
         with self.lock:
+            for k in [k for k, s in self.items.items() if now - s.seen > FORGET]:
+                del self.items[k]
             live = [s for s in self.items.values() if now - s.seen < STALE and s.kind in show]
         return sorted(live, key=lambda s: s.dist or 1e9)
 
@@ -762,7 +766,7 @@ def bottom_bar(scr, H, W, help_txt, status):
         put(scr, H - 1, W - len(st) - 2, st, curses.color_pair(C_DIM))
 
 
-def main(scr, demo=False):
+def main(scr, demo=False, phone=False):
     locale.setlocale(locale.LC_ALL, "")
     curses.curs_set(0)
     try:
@@ -773,7 +777,10 @@ def main(scr, demo=False):
     scr.keypad(True)
     colors()
     w = World()
-    for fn in ((demo_loop,) if demo else (wifi_loop, bt_loop, phone_loop, firewall_loop)):
+    loops = (wifi_loop, bt_loop, firewall_loop) + ((phone_loop,) if phone else ())
+    if not phone:
+        w.status["phone"] = L("désactivé (--phone)", "off (--phone)")
+    for fn in ((demo_loop,) if demo else loops):
         threading.Thread(target=fn, args=(w,), daemon=True).start()
     show = {"wifi", "bt"}
     sel, hunt_key, top = None, None, 0
@@ -958,8 +965,11 @@ def run_json(sources, interval, demo=False):
 def cli():
     p = argparse.ArgumentParser(prog="radar7", description="What broadcasts around this machine.")
     p.add_argument("--json", action="store_true", help="print the state as JSON lines instead of the terminal view")
-    p.add_argument("--sources", default="wifi,bt,phone,fw",
-                   help="comma list among wifi, wifi-passive (no scan request), bt, phone, fw (default: wifi,bt,phone,fw); --json only")
+    p.add_argument("--sources", default="wifi,bt,fw",
+                   help="comma list among wifi, wifi-passive (no scan request), bt, phone, fw (default: wifi,bt,fw; "
+                        "phone, over adb, is opt-in); --json only")
+    p.add_argument("--phone", action="store_true",
+                   help="terminal view: also read the serving cell of a phone over adb (off by default)")
     p.add_argument("--interval", type=float, default=1.0, help="seconds between JSON lines (default 1)")
     p.add_argument("--demo", action="store_true", help="fictional sources instead of the radios")
     a = p.parse_args()
@@ -968,7 +978,7 @@ def cli():
         run_json(sources, max(0.2, a.interval), a.demo)
         return
     os.environ.setdefault("ESCDELAY", "25")
-    curses.wrapper(main, a.demo)
+    curses.wrapper(main, a.demo, a.phone)
 
 
 if __name__ == "__main__":

@@ -50,7 +50,8 @@ All present on a stock Omarchy install:
 - NetworkManager (Wi-Fi) and BlueZ (Bluetooth)
 - `journalctl` with the kernel log readable by your user (the `wheel` group on Omarchy), for
   the firewall view; ufw logs at most 3 refusals a minute
-- `adb`, optional: the serving cell of an Android phone plugged in or paired (terminal view)
+- `adb`, optional and off by default: the serving cell of an Android phone plugged in or paired,
+  with `radar7.py --phone` (terminal view) or `--sources …,phone` (JSON); the panel never uses it
 
 ## Behaviour and limits
 
@@ -70,6 +71,7 @@ All present on a stock Omarchy install:
 
 `radar7.py` is both the terminal view and the plugin's data source:
 
+    radar7.py [--phone] [--demo]                       # terminal view
     radar7.py --json [--sources wifi,wifi-passive,bt,phone,fw] [--interval 1] [--demo]
 
 one JSON object per line. `--demo` replaces the radios with fictional sources, for screenshots.
