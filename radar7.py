@@ -111,6 +111,14 @@ class World:
         self.known = {}           # saved Wi-Fi profiles: ssid -> security class
         self.bt_events = []       # (time, device, what)
         self.stop = threading.Event()
+        self.procs = []           # child processes (journal followers), reaped on exit
+
+    def track(self, proc):
+        """Keep a child to reap on exit; one started after the stop is ended at once."""
+        with self.lock:
+            self.procs.append(proc)
+        if self.stop.is_set():
+            reap(self)
 
     def put(self, key, kind, name, detail, dbm, dist_fn, sec=""):
         with self.lock:
@@ -381,6 +389,7 @@ def firewall_loop(w):
     except OSError:
         w.status["fw"] = L("journal illisible", "journal unreadable")
         return
+    w.track(proc)
     w.status["fw"] = FW_ON
     for line in proc.stdout:
         if w.stop.is_set():
@@ -398,7 +407,22 @@ def firewall_loop(w):
             e = w.refused.setdefault(k, [0, ts, ts])
             e[0] += 1
             e[2] = ts
-    proc.terminate()
+
+
+def reap(w):
+    """End every child process, whether or not its output is moving: a follower blocked on a quiet
+    journal never sees the stop flag, so it is terminated from here, waited for, killed if it lingers."""
+    with w.lock:
+        procs, w.procs = w.procs, []
+    for p in procs:
+        if p.poll() is None:
+            p.terminate()
+    for p in procs:
+        try:
+            p.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait()
 
 
 INVALID = 2147483647
@@ -818,6 +842,7 @@ def main(scr, demo=False):
             time.sleep(0.06)
     finally:
         w.stop.set()
+        reap(w)
         time.sleep(0.2)          # let the Bluetooth thread stop its discovery
 
 
@@ -906,6 +931,7 @@ def run_json(sources, interval, demo=False):
         pass
     finally:
         w.stop.set()
+        reap(w)
         time.sleep(0.3)          # let the Bluetooth thread stop its discovery
 
 
