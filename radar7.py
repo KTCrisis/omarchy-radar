@@ -27,7 +27,14 @@ import sys
 import threading
 import time
 
-import dbus
+try:
+    import dbus
+except ImportError:
+    # Exit 2 is what the panel reads as "engine missing"; a bare ImportError (exit 1) left it blank.
+    # The usual cause: a python3 from mise, pyenv or a venv ahead of the system one on PATH.
+    sys.stderr.write("radar7: the dbus module is missing for %s (install python-dbus, or put the system "
+                     "python3 first on PATH)\n" % sys.executable)
+    sys.exit(2)
 
 FR = os.environ.get("RADAR7_LANG", "en").lower().startswith("fr")
 
@@ -425,6 +432,17 @@ def reap(w):
             p.wait()
 
 
+REFUSED_KEEP = 24 * 3600      # what "toward me" covers
+REFUSED_SENT = 40             # rows in the JSON: the panel reads 40 at most
+
+
+def prune_refused(w):
+    """Drop the refusals older than 24 h (call with w.lock held): the background watcher runs for days."""
+    old = time.time() - REFUSED_KEEP
+    for k in [k for k, v in w.refused.items() if v[2] < old]:
+        del w.refused[k]
+
+
 INVALID = 2147483647
 
 
@@ -709,6 +727,7 @@ def draw_toward(scr, w, H, W):
     put(scr, 1, 2, L("VERS MOI", "TOWARD ME"), curses.color_pair(C_SEL) | curses.A_BOLD)
     put(scr, 1, 13, L("ce qui a cherché à joindre ce portable (24 h)", "what reached for this laptop (24 h)"), curses.color_pair(C_DIM))
     with w.lock:
+        prune_refused(w)
         refused = sorted(w.refused.items(), key=lambda kv: -kv[1][2])
         events = list(reversed(w.bt_events))
     y = 3
@@ -873,9 +892,10 @@ def snapshot_json(w, sources):
             } for s in g],
         })
     with w.lock:
+        prune_refused(w)
         refused = [{"src": k[0], "proto": k[1], "port": k[2], "iface": k[3], "docker": bool(k[4]),
                     "count": v[0], "first": round(v[1]), "last": round(v[2])}
-                   for k, v in sorted(w.refused.items(), key=lambda kv: -kv[1][2])]
+                   for k, v in sorted(w.refused.items(), key=lambda kv: -kv[1][2])[:REFUSED_SENT]]
         events = [{"time": round(t), "device": d, "what": x} for t, d, x in reversed(w.bt_events)]
     return {
         "time": round(now, 1), "sources": sorted(sources),

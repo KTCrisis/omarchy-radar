@@ -124,5 +124,18 @@ Item {
     running: root.watchFirewall && !root.active
     command: [root.exe, "--json", "--sources", "fw,wifi-passive", "--interval", "5"]
     stdout: SplitParser { onRead: function(data) { root.apply(data, false) } }
+    // A watcher that dies (D-Bus or NetworkManager restarted) must not leave the icon silent until the
+    // panel is next opened: start it again after a pause, unless the engine itself is missing.
+    onExited: function(code) {
+      if (code === 127 || code === 2) root.missing = true
+      else if (root.watchFirewall && !root.active) rewatch.restart()
+    }
+  }
+
+  Timer {
+    id: rewatch
+    interval: 10000
+    // The exit set running to false and broke its binding: bind it again, which starts the watcher.
+    onTriggered: watch.running = Qt.binding(function() { return root.watchFirewall && !root.active })
   }
 }
