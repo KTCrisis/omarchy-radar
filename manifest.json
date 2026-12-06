@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "id": "flux7.radar",
+  "id": "io.github.ktcrisis.radar",
   "name": "Radar",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "author": "flux7art",
   "license": "MIT",
   "description": "What broadcasts around this laptop: Wi-Fi networks and their security, Bluetooth devices, and the connections the firewall refused. Reads radar7 --json; scans only while the panel is open.",

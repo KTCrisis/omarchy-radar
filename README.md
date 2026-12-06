@@ -1,28 +1,69 @@
-# radar7
+# Radar for Omarchy
 
-What broadcasts around this machine, read the ordinary way: Wi-Fi access points from
-NetworkManager, Bluetooth devices from BlueZ, the phone's cell over adb, and the connections
-the firewall refused. Nothing is sniffed and nothing is stored: no monitor mode, no probe
-requests, BLE phones counted anonymously by maker.
+What broadcasts around your laptop, in the Omarchy bar: Wi-Fi networks and their security,
+Bluetooth devices, and the connections your firewall refused.
 
-    radar7                          terminal view (curses)
-    radar7 --json [--sources wifi,bt,phone,fw] [--interval 1]
-                                    one JSON object per line, for the Omarchy plugin
+![The radar panel, in demo mode](preview.png)
 
-Distances come from a log-distance path-loss model and are rough. One antenna gives no
-bearing: Wi-Fi sits in the upper half of the radar, Bluetooth in the lower, and the angle
-inside a half means nothing.
+- **Bar icon**: turns red when ufw refused connections in the last 10 minutes.
+- **Panel**: an animated radar (Wi-Fi above the axis, Bluetooth below), the nearest sources
+  with signal, rough distance, trend and security (open networks in the theme's warning
+  colour), and **Toward me** (key `v`): refused connections and Bluetooth link changes.
+- **Terminal view**: the same engine as a curses radar, with a hunt mode to walk towards
+  one source.
 
-Needs python-dbus. Linux with NetworkManager and BlueZ; `adb` for the phone; the kernel log
-readable by the user (group wheel or systemd-journal) for the firewall view.
+Everything is read the ordinary way: NetworkManager's scan, BlueZ discovery, the kernel log.
+Nothing is sniffed and nothing is stored: no monitor mode, no probe requests, phones counted
+anonymously from the maker codes in their public BLE advertisements.
 
-## Omarchy plugin
+## Install
 
-`omarchy-plugin/` is the bar widget and panel `flux7.radar`, linked into place:
+    omarchy plugin add https://github.com/KTCrisis/omarchy-radar --enable
 
-    ln -s ~/flux7/radar/omarchy-plugin ~/.config/omarchy/plugins/flux7.radar
-    omarchy bar put flux7.radar --before omarchy.network
+Or by hand:
 
-It runs `radar7 --json` (every source) only while its panel is open, and `radar7 --json
---sources fw` (firewall only, no radio) while it is closed, so the icon can turn red when
-connections were refused in the last 10 minutes.
+    git clone https://github.com/KTCrisis/omarchy-radar ~/.config/omarchy/plugins/io.github.ktcrisis.radar
+    omarchy plugin enable io.github.ktcrisis.radar --before omarchy.network
+
+Terminal view, optional:
+
+    ln -s ~/.config/omarchy/plugins/io.github.ktcrisis.radar/radar7.py ~/.local/bin/radar7
+    radar7                 # q quits; RADAR7_LANG=fr for French
+
+## Remove
+
+    omarchy plugin remove io.github.ktcrisis.radar
+    rm -f ~/.local/bin/radar7
+
+## Dependencies
+
+All present on a stock Omarchy install:
+
+- Python 3 and `python-dbus` (a dependency of `uwsm`)
+- NetworkManager (Wi-Fi) and BlueZ (Bluetooth)
+- `journalctl` with the kernel log readable by your user (the `wheel` group on Omarchy), for
+  the firewall view; ufw logs at most 3 refusals a minute
+- `adb`, optional: the serving cell of an Android phone plugged in or paired (terminal view)
+
+## Behaviour and limits
+
+- The panel scans only while it is open: a Bluetooth discovery and a Wi-Fi scan every 12 s.
+  While it is closed, the plugin only follows the firewall in the kernel log (no radio); turn
+  that off in the plugin's settings (`watchFirewall`).
+- Distances come from a log-distance path-loss model and are rough. One antenna gives no
+  bearing: the angle of a blip inside its half of the radar means nothing.
+- Connections from a Tailscale tailnet are accepted by Tailscale's own rules before ufw, so
+  they never appear as refused.
+- Bluetooth link changes are reported in or out alike: BlueZ does not say who started.
+
+## Engine
+
+`radar7.py` is both the terminal view and the plugin's data source:
+
+    radar7.py --json [--sources wifi,bt,phone,fw] [--interval 1] [--demo]
+
+one JSON object per line. `--demo` replaces the radios with fictional sources, for screenshots.
+
+## License
+
+MIT

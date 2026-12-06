@@ -20,7 +20,8 @@ Item {
   property bool ready: false           // a full line arrived since the panel opened
   property bool missing: false
 
-  readonly property string exe: Quickshell.env("HOME") + "/.local/bin/radar7"
+  // The engine ships with the plugin: radar7.py beside this file.
+  readonly property string exe: Qt.resolvedUrl("radar7.py").toString().replace(/^file:\/\//, "")
 
   readonly property int wifiCount: count("wifi")
   readonly property int btCount: count("bt")

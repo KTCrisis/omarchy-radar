@@ -10,8 +10,8 @@ import qs.Ui
 // reached for this laptop ("toward me", key v).
 Panel {
   id: root
-  moduleName: "flux7.radar"
-  ipcTarget: "flux7.radar"
+  moduleName: "io.github.ktcrisis.radar"
+  ipcTarget: "io.github.ktcrisis.radar"
   manageIpc: false
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
@@ -55,7 +55,7 @@ Panel {
     return d < 10 ? Commons.I18n.formatNumber(d, 1) + " m" : Math.round(d) + " m"
   }
   function isOpen(g) {
-    for (var i = 0; i < g.members.length; i++) if (g.members[i].sec === "ouvert") return true
+    for (var i = 0; i < g.members.length; i++) if (g.members[i].sec === "open") return true
     return false
   }
 
@@ -183,7 +183,7 @@ Panel {
                 var x = cx + r * Math.cos(m.angle), y = cy + r * Math.sin(m.angle)
                 var diff = ((root.sweep - m.angle) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI)
                 var glow = root.animate ? 1 - Math.min(diff / Math.PI, 1) * 0.55 : 1
-                var col = grp.kind === "wifi" ? (m.sec === "ouvert" ? root.warning : root.wifiColor) : root.btColor
+                var col = grp.kind === "wifi" ? (m.sec === "open" ? root.warning : root.wifiColor) : root.btColor
                 ctx.fillStyle = Qt.rgba(col.r, col.g, col.b, glow)
                 ctx.beginPath()
                 if (grp.kind === "wifi") {
@@ -241,7 +241,7 @@ Panel {
                 textFormat: Text.PlainText
                 x: parent.width * 0.58
                 width: parent.width * 0.18
-                text: modelData.kind === "wifi" ? (parent.open ? "⚠ " + strings.t("open") : best.sec) : best.detail
+                text: modelData.kind === "wifi" ? (parent.open ? "⚠ " + strings.t("open") : (best.sec === "enterprise" ? strings.t("enterprise") : best.sec)) : best.detail
                 elide: Text.ElideRight
                 color: parent.open ? root.warning : root.dim
                 font.family: root.fontFamily

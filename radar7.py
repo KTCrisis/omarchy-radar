@@ -29,6 +29,14 @@ import time
 
 import dbus
 
+FR = os.environ.get("RADAR7_LANG", "en").lower().startswith("fr")
+
+
+def L(fr, en):
+    """Every label in English, or in French with RADAR7_LANG=fr."""
+    return fr if FR else en
+
+
 NM = "org.freedesktop.NetworkManager"
 BLUEZ = "org.bluez"
 PROPS = "org.freedesktop.DBus.Properties"
@@ -130,10 +138,10 @@ class World:
 # ---------------------------------------------------------------- sources
 
 def wifi_security(flags, wpa, rsn):
-    """NetworkManager's 802.11 flags as one word. 'ouvert' = anyone can join, unencrypted."""
+    """NetworkManager's 802.11 flags as a neutral code. 'open' = anyone can join, unencrypted."""
     keys = int(wpa) | int(rsn)
     if keys & (0x200 | 0x2000):
-        return "entreprise"
+        return "enterprise"
     if int(rsn) & 0x400:
         return "WPA2/3" if keys & 0x100 else "WPA3"
     if int(rsn) & 0x100:
@@ -144,7 +152,7 @@ def wifi_security(flags, wpa, rsn):
         return "OWE"                      # "enhanced open": no password, but encrypted
     if int(flags) & 0x1:
         return "WEP"
-    return "ouvert"
+    return "open"
 
 
 def wifi_loop(w):
@@ -158,12 +166,12 @@ def wifi_loop(w):
                 dev = d
                 break
         if dev is None:
-            w.status["wifi"] = "pas de carte Wi-Fi"
+            w.status["wifi"] = L("pas de carte Wi-Fi", "no Wi-Fi card")
             return
         wl = dbus.Interface(bus.get_object(NM, dev), NM + ".Device.Wireless")
         wp = dbus.Interface(bus.get_object(NM, dev), PROPS)
     except dbus.DBusException as e:
-        w.status["wifi"] = "NetworkManager absent"
+        w.status["wifi"] = L("NetworkManager absent", "NetworkManager missing")
         return
     last_scan = 0.0
     while not w.stop.is_set():
@@ -178,25 +186,32 @@ def wifi_loop(w):
             for a in aps:
                 p = dbus.Interface(bus.get_object(NM, a), PROPS)
                 ap = p.GetAll(NM + ".AccessPoint")
-                ssid = bytes(ap.get("Ssid", b"")).decode("utf-8", "replace") or "(caché)"
+                ssid = bytes(ap.get("Ssid", b"")).decode("utf-8", "replace") or L("(caché)", "(hidden)")
                 freq = int(ap.get("Frequency", 2437))
                 bssid = str(ap.get("HwAddress", a))
                 dbm = wifi_dbm(ap.get("Strength", 0))
-                band = "2,4 GHz" if freq < 3000 else ("5 GHz" if freq < 5925 else "6 GHz")
+                band = L("2,4 GHz", "2.4 GHz") if freq < 3000 else ("5 GHz" if freq < 5925 else "6 GHz")
                 sec = wifi_security(ap.get("Flags", 0), ap.get("WpaFlags", 0), ap.get("RsnFlags", 0))
                 w.put("w:" + bssid, "wifi", ssid, band, dbm, lambda x, f=freq: wifi_distance(x, f), sec)
-            w.status["wifi"] = "%d points d'accès" % len(aps)
+            w.status["wifi"] = L("%d points d'accès", "%d access points") % len(aps)
         except dbus.DBusException:
-            w.status["wifi"] = "lecture impossible"
+            w.status["wifi"] = L("lecture impossible", "unreadable")
         w.stop.wait(2.0)
 
 
-BT_KIND = {
+BT_KIND_FR = {
     "phone": "téléphone", "audio-headset": "audio", "audio-headphones": "audio",
     "audio-card": "audio", "computer": "ordinateur", "video-display": "écran",
     "input-keyboard": "clavier", "input-mouse": "souris", "input-gaming": "manette",
     "multimedia-player": "lecteur", "camera-video": "caméra",
 }
+BT_KIND_EN = {
+    "phone": "phone", "audio-headset": "audio", "audio-headphones": "audio",
+    "audio-card": "audio", "computer": "computer", "video-display": "display",
+    "input-keyboard": "keyboard", "input-mouse": "mouse", "input-gaming": "gamepad",
+    "multimedia-player": "player", "camera-video": "camera",
+}
+BT_KIND = BT_KIND_FR if FR else BT_KIND_EN
 
 
 # Company ids (Bluetooth SIG) and service UUIDs that phones put in their public BLE
@@ -232,12 +247,12 @@ def bt_loop(w):
                 adapter = path
                 break
         if adapter is None:
-            w.status["bt"] = "pas d'adaptateur"
+            w.status["bt"] = L("pas d'adaptateur", "no adapter")
             return
         ad = dbus.Interface(bus.get_object(BLUEZ, adapter), BLUEZ + ".Adapter1")
         ap = dbus.Interface(bus.get_object(BLUEZ, adapter), PROPS)
         if not ap.Get(BLUEZ + ".Adapter1", "Powered"):
-            w.status["bt"] = "Bluetooth éteint"
+            w.status["bt"] = L("Bluetooth éteint", "Bluetooth off")
             return
         try:                              # report every advertisement, so RSSI stays live
             ad.SetDiscoveryFilter({"Transport": "auto", "DuplicateData": dbus.Boolean(True)})
@@ -272,20 +287,20 @@ def bt_loop(w):
                     n += 1
                     maker, phone = bt_guess(d)
                     named = "Name" in d
-                    name = str(d.get("Name")) if named else ("%s (anonyme)" % maker if maker else "anonyme")
+                    name = str(d.get("Name")) if named else ((L("%s (anonyme)", "%s (anonymous)") % maker) if maker else L("anonyme", "anonymous"))
                     kind = BT_KIND.get(str(d.get("Icon", "")), "")
                     if phone and not kind:
-                        kind = "téléphone probable"
+                        kind = L("téléphone probable", "probable phone")
                     tx = int(d["TxPower"]) if "TxPower" in d else None
-                    detail = ("appairé " if d.get("Paired") else "") + kind
+                    detail = (L("appairé ", "paired ") if d.get("Paired") else "") + kind
                     if phone:
                         phones += 1
                     w.put("b:" + str(d.get("Address")), "bt", name, detail.strip(),
                           float(int(d["RSSI"])), lambda x, t=tx: bt_distance(x, t))
-                w.status["bt"] = "%d appareils" % n
+                w.status["bt"] = L("%d appareils", "%d devices") % n
                 w.phones = phones
             except dbus.DBusException:
-                w.status["bt"] = "lecture impossible"
+                w.status["bt"] = L("lecture impossible", "unreadable")
             w.stop.wait(1.0)
     finally:
         try:
@@ -294,22 +309,23 @@ def bt_loop(w):
             pass
 
 
+FW_ON = L("pare-feu suivi", "firewall watched")
 UFW = re.compile(r"\[UFW (DOCKER )?BLOCK\].*?IN=(\S*).*?SRC=(\S+) DST=(\S+).*?PROTO=(\S+)(?:.*?DPT=(\d+))?")
 
 
 def firewall_loop(w):
     """Connections the firewall refused, from the kernel log (ufw logs at most 3 a minute)."""
     if not shutil.which("journalctl"):
-        w.status["fw"] = "journalctl absent"
+        w.status["fw"] = L("journalctl absent", "journalctl missing")
         return
     try:
         proc = subprocess.Popen(["journalctl", "-k", "-f", "--since", "-24h", "-o", "short-unix", "--no-pager",
                                  "-g", "UFW (DOCKER )?BLOCK"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                 text=True)
     except OSError:
-        w.status["fw"] = "journal illisible"
+        w.status["fw"] = L("journal illisible", "journal unreadable")
         return
-    w.status["fw"] = "pare-feu suivi"
+    w.status["fw"] = FW_ON
     for line in proc.stdout:
         if w.stop.is_set():
             break
@@ -334,14 +350,14 @@ INVALID = 2147483647
 
 def phone_loop(w):
     if not shutil.which("adb"):
-        w.status["phone"] = "adb absent"
+        w.status["phone"] = L("adb absent", "adb missing")
         return
     while not w.stop.is_set():
         try:
             out = subprocess.run(["adb", "devices"], capture_output=True, text=True, timeout=5).stdout
             serials = [l.split()[0] for l in out.splitlines()[1:] if l.strip().endswith("device")]
             if not serials:
-                w.status["phone"] = "pas de téléphone (adb)"
+                w.status["phone"] = L("pas de téléphone (adb)", "no phone (adb)")
                 w.cell = None
             else:
                 s = serials[0]
@@ -358,9 +374,9 @@ def phone_loop(w):
                     if m and int(m.group(1)) < 0 and int(m.group(1)) != -INVALID:
                         dbm, tech = int(m.group(1)), "4G"
                 w.cell = ("%s %s" % (op[:16], tech)).strip(), dbm
-                w.status["phone"] = "téléphone %s" % s[:18]
+                w.status["phone"] = L("téléphone %s", "phone %s") % s[:18]
         except (subprocess.SubprocessError, OSError):
-            w.status["phone"] = "adb ne répond pas"
+            w.status["phone"] = L("adb ne répond pas", "adb not answering")
         w.stop.wait(10.0)
 
 
@@ -463,18 +479,18 @@ def draw_radar(scr, w, items, sel_keys, sweep, x0, width, height):
             put(scr, y, x - 1, "[" + glyph(s.kind) + "]", curses.color_pair(C_SEL) | curses.A_BOLD)
             label = label or (y, x, s.name)
         else:
-            col = C_CELL if s.sec == "ouvert" else kcol(s.kind)
+            col = C_CELL if s.sec == "open" else kcol(s.kind)
             attr = curses.color_pair(col) | (curses.A_BOLD if glow < 1.2 else (0 if glow < 3 else curses.A_DIM))
             put(scr, y, x, glyph(s.kind), attr)
     if label:
         y, x, name = label
         put(scr, y, x + 3, " " + name[:22] + " ", curses.color_pair(C_SEL) | curses.A_BOLD)
     # top lines: phones counted from BLE, and the phone's cell (far away, no bearing here)
-    put(scr, 0, x0 + 1, "≈ %d téléphone%s à proximité" % (w.phones, "s" if w.phones > 1 else ""),
+    put(scr, 0, x0 + 1, (L("≈ %d téléphone%s à proximité", "≈ %d phone%s nearby") % (w.phones, "s" if w.phones > 1 else "")),
         curses.color_pair(C_BT) | curses.A_BOLD)
     if w.cell:
         lab, dbm = w.cell
-        put(scr, 1, x0 + 1, "antenne %s  %s  %s" % (lab, bars(dbm, -125, -75, 6), "%d dBm" % dbm if dbm is not None else "?"),
+        put(scr, 1, x0 + 1, L("antenne %s  %s  %s", "cell %s  %s  %s") % (lab, bars(dbm, -125, -75, 6), "%d dBm" % dbm if dbm is not None else "?"),
             curses.color_pair(C_CELL))
 
 
@@ -486,7 +502,7 @@ def build_rows(groups, open_groups):
         if not gs:
             continue
         n = sum(len(g) for g in gs)
-        sub = ("%d réseaux · %d points d'accès" % (len(gs), n)) if kind == "wifi" else ("%d appareils" % n)
+        sub = (L("%d réseaux · %d points d'accès", "%d networks · %d access points") % (len(gs), n)) if kind == "wifi" else (L("%d appareils", "%d devices") % n)
         rows.append(("title", kind, title + "  " + sub))
         for g in gs:
             gid = (kind, g[0].name)
@@ -519,7 +535,7 @@ def draw_list(scr, rows, sel, x0, width, height, top):
             sec = ""
             if s.kind == "wifi":
                 secs = sorted({m.sec for m in g if m.sec})
-                sec = ("⚠ ouvert" if "ouvert" in secs else "/".join(secs)).ljust(10)
+                sec = ("⚠ " + SEC_LABEL["open"] if "open" in secs else "/".join(SEC_LABEL.get(x, x) for x in secs)).ljust(10)
             line = "%s%s %-22s %5s %7s %s %s%s" % (more, glyph(s.kind), name[:22],
                    "%d" % round(s.dbm) if s.dbm is not None else "?", fmt_m(s.dist), arrow(s.trend),
                    sec, " ".join(b for b in bands if b))
@@ -529,7 +545,7 @@ def draw_list(scr, rows, sel, x0, width, height, top):
             line = "    └ %-20s %5s %7s %s" % ((s.detail + " " + addr).strip()[:20],
                    "%d" % round(s.dbm) if s.dbm is not None else "?", fmt_m(s.dist), arrow(s.trend))
         attr = curses.color_pair(kcol(s.kind))
-        if s.kind == "wifi" and any(m.sec == "ouvert" for m in (row[2] if kind_row == "group" else [s])):
+        if s.kind == "wifi" and any(m.sec == "open" for m in (row[2] if kind_row == "group" else [s])):
             attr = curses.color_pair(C_CELL)
         if sel is not None and row_id(row) == sel:
             attr = curses.color_pair(C_SEL) | curses.A_REVERSE
@@ -552,7 +568,7 @@ def slope(hist, window=5.0):
 
 
 def draw_hunt(scr, s, H, W, hist):
-    put(scr, 1, 2, "CHASSE  " + glyph(s.kind) + " " + ("Wi-Fi " if s.kind == "wifi" else "Bluetooth ") + s.name,
+    put(scr, 1, 2, L("CHASSE  ", "HUNT  ") + glyph(s.kind) + " " + ("Wi-Fi " if s.kind == "wifi" else "Bluetooth ") + s.name,
         curses.color_pair(C_SEL) | curses.A_BOLD)
     put(scr, 2, 2, (s.detail + "  " + s.key.split(":", 1)[1]).strip(), curses.color_pair(C_DIM))
     dbm = s.dbm
@@ -561,28 +577,30 @@ def draw_hunt(scr, s, H, W, hist):
     lo, hi = -100, -35
     width = max(10, min(60, W - 12))
     put(scr, 7, 4, bars(dbm, lo, hi, width), curses.color_pair(C_HOT if (dbm or lo) > -60 else kcol(s.kind)))
-    put(scr, 8, 4, "loin", curses.color_pair(C_DIM))
-    put(scr, 8, 4 + width - 9, "tout près", curses.color_pair(C_DIM))
+    put(scr, 8, 4, L("loin", "far"), curses.color_pair(C_DIM))
+    put(scr, 8, 4 + width - len(L("tout près", "very near")), L("tout près", "very near"), curses.color_pair(C_DIM))
     vals = [v for _, v in hist]
     if vals:
         peak = max(vals)
         t_peak = next(t for t, v in reversed(hist) if v == peak)
         px = 4 + int(round(max(0.0, min(1.0, (peak - lo) / (hi - lo))) * width)) - 1
         put(scr, 6, max(4, px), "▼", curses.color_pair(C_CELL) | curses.A_BOLD)
-        put(scr, 10, 4, "pic %d dBm, il y a %d s" % (round(peak), time.monotonic() - t_peak), curses.color_pair(C_CELL))
+        put(scr, 10, 4, L("pic %d dBm, il y a %d s", "peak %d dBm, %d s ago") % (round(peak), time.monotonic() - t_peak), curses.color_pair(C_CELL))
     k = slope(hist)
-    word, col = ("plus chaud", C_HOT) if k > 0.3 else ("plus froid", C_COLD) if k < -0.3 else ("stable", C_DIM)
+    word, col = (L("plus chaud", "warmer"), C_HOT) if k > 0.3 else (L("plus froid", "colder"), C_COLD) if k < -0.3 else (L("stable", "steady"), C_DIM)
     put(scr, 5, 34, "%s  %+.1f dB/s" % (word, k), curses.color_pair(col) | curses.A_BOLD)
     if vals:
         ticks = "▁▂▃▄▅▆▇█"
         sp = "".join(ticks[max(0, min(7, int((v - lo) / (hi - lo) * 8)))] for v in vals[-width:])
         put(scr, 12, 4, sp, curses.color_pair(kcol(s.kind)))
-        put(scr, 13, 4, "30 dernières secondes" if len(vals) >= 60 else "", curses.color_pair(C_DIM))
-    put(scr, 15, 4, "Déplace-toi avec le portable : le signal monte quand tu t'approches ; le ▼ garde le meilleur endroit.",
+        put(scr, 13, 4, L("30 dernières secondes", "last 30 seconds") if len(vals) >= 60 else "", curses.color_pair(C_DIM))
+    put(scr, 15, 4, L("Déplace-toi avec le portable : le signal monte quand tu t'approches ; le ▼ garde le meilleur endroit.", "Walk around with the laptop: the signal rises as you get closer; the ▼ keeps the best spot."),
         curses.color_pair(C_DIM))
 
 
-BT_WHAT = {"connected": "connecté", "disconnected": "déconnecté", "paired": "appairé", "unpaired": "appairage retiré"}
+SEC_LABEL = {"open": L("ouvert", "open"), "enterprise": L("entreprise", "enterprise")}
+BT_WHAT = {"connected": L("connecté", "connected"), "disconnected": L("déconnecté", "disconnected"),
+           "paired": L("appairé", "paired"), "unpaired": L("appairage retiré", "unpaired")}
 
 
 def ago(ts):
@@ -592,29 +610,29 @@ def ago(ts):
 
 def draw_toward(scr, w, H, W):
     """What reached for this machine: connections the firewall refused, Bluetooth links."""
-    put(scr, 1, 2, "VERS MOI", curses.color_pair(C_SEL) | curses.A_BOLD)
-    put(scr, 1, 12, "ce qui a cherché à joindre ce portable (24 h)", curses.color_pair(C_DIM))
+    put(scr, 1, 2, L("VERS MOI", "TOWARD ME"), curses.color_pair(C_SEL) | curses.A_BOLD)
+    put(scr, 1, 13, L("ce qui a cherché à joindre ce portable (24 h)", "what reached for this laptop (24 h)"), curses.color_pair(C_DIM))
     with w.lock:
         refused = sorted(w.refused.items(), key=lambda kv: -kv[1][2])
         events = list(reversed(w.bt_events))
     y = 3
-    put(scr, y, 2, "PARE-FEU  connexions refusées (ufw en garde au plus 3 par minute)", curses.color_pair(C_HOT) | curses.A_BOLD)
+    put(scr, y, 2, L("PARE-FEU  connexions refusées (ufw en garde au plus 3 par minute)", "FIREWALL  refused connections (ufw keeps at most 3 a minute)"), curses.color_pair(C_HOT) | curses.A_BOLD)
     y += 1
     if not refused:
-        put(scr, y, 4, "rien depuis 24 h" if w.status["fw"] == "pare-feu suivi" else w.status["fw"], curses.color_pair(C_DIM))
+        put(scr, y, 4, L("rien depuis 24 h", "nothing in 24 h") if w.status["fw"] == FW_ON else w.status["fw"], curses.color_pair(C_DIM))
         y += 1
     half = max(6, (H - 10) // 2)
     for (src, proto, port, iface, docker), (n, first, last) in refused[:half]:
         line = "%-8s %-39s → %s %-5s  %-10s ×%-4d %s" % (ago(last), src[:39], proto, port, iface[:10], n,
-                                                         "vers un conteneur" if docker else "")
+                                                         L("vers un conteneur", "to a container") if docker else "")
         put(scr, y, 4, line[: W - 6], curses.color_pair(C_SEL))
         y += 1
     y += 1
-    put(scr, y, 2, "BLUETOOTH  connexions et appairages (entrants ou sortants : BlueZ ne dit pas qui a commencé)",
+    put(scr, y, 2, L("BLUETOOTH  connexions et appairages (entrants ou sortants : BlueZ ne dit pas qui a commencé)", "BLUETOOTH  links and pairings (in or out: BlueZ does not say who started)"),
         curses.color_pair(C_BT) | curses.A_BOLD)
     y += 1
     if not events:
-        put(scr, y, 4, "rien depuis le lancement de radar7", curses.color_pair(C_DIM))
+        put(scr, y, 4, L("rien depuis le lancement de radar7", "nothing since radar7 started"), curses.color_pair(C_DIM))
     for ts, dev, what in events[: max(0, H - y - 3)]:
         put(scr, y, 4, ("%-8s %-30s %s" % (ago(ts), dev[:30], BT_WHAT.get(what, what)))[: W - 6], curses.color_pair(C_SEL))
         y += 1
@@ -686,23 +704,23 @@ def main(scr):
                 show ^= {"bt"}
             H, W = scr.getmaxyx()
             scr.erase()
-            status = "  ".join("%s %s" % (k, v) for k, v in (("Wi-Fi", w.status["wifi"] if "wifi" in show else "masqué"),
-                                                             ("BT", w.status["bt"] if "bt" in show else "masqué"),
-                                                             ("tél", w.status["phone"]),
-                                                             ("refus", "%d" % sum(e[0] for e in w.refused.values()))))
+            status = "  ".join("%s %s" % (k, v) for k, v in (("Wi-Fi", w.status["wifi"] if "wifi" in show else L("masqué", "hidden")),
+                                                             ("BT", w.status["bt"] if "bt" in show else L("masqué", "hidden")),
+                                                             (L("tél", "phone"), w.status["phone"]),
+                                                             (L("refus", "refused"), "%d" % sum(e[0] for e in w.refused.values()))))
             if toward:
                 draw_toward(scr, w, H, W)
-                bottom_bar(scr, H, W, "v ou Échap retour   q quitter", status)
+                bottom_bar(scr, H, W, L("v ou Échap retour   q quitter", "v or Esc back   q quit"), status)
             elif hunt_key is not None:
                 s = by_key.get(hunt_key)
                 if s is None:
-                    put(scr, 2, 2, "La source ne se fait plus entendre.", curses.color_pair(C_DIM))
+                    put(scr, 2, 2, L("La source ne se fait plus entendre.", "The source has gone quiet."), curses.color_pair(C_DIM))
                 else:
                     if s.dbm is not None and (not hist or now - hist[-1][0] > 0.5):
                         hist.append((now, s.dbm))
                         hist = hist[-400:]
                     draw_hunt(scr, s, H, W, hist)
-                bottom_bar(scr, H, W, "Échap retour   q quitter", status)
+                bottom_bar(scr, H, W, L("Échap retour   q quitter", "Esc back   q quit"), status)
             else:
                 row = rows[pick[pos]] if pos is not None else None
                 sel_keys = set()
@@ -719,9 +737,9 @@ def main(scr):
                     elif rpos >= top + nrows:
                         top = rpos - nrows + 1
                     draw_list(scr, rows, sel, rw + 1, lw, H, top)
-                put(scr, H - 2, 1, "◆ Wi-Fi  ◆ ouvert  ● Bluetooth  ▲▼ tendance  ·  une seule antenne : l'angle ne dit rien, la distance est approximative",
+                put(scr, H - 2, 1, L("◆ Wi-Fi  ◆ ouvert  ● Bluetooth  ▲▼ tendance  ·  une seule antenne : l'angle ne dit rien, la distance est approximative", "◆ Wi-Fi  ◆ open  ● Bluetooth  ▲▼ trend  ·  one antenna: the angle means nothing, the distance is rough"),
                     curses.color_pair(C_DIM))
-                bottom_bar(scr, H, W, "↑↓ choisir  Entrée ouvrir/chasser  v vers moi  w Wi-Fi  b Bluetooth  q quitter", status)
+                bottom_bar(scr, H, W, L("↑↓ choisir  Entrée ouvrir/chasser  v vers moi  w Wi-Fi  b Bluetooth  q quitter", "↑↓ select  Enter open/hunt  v toward me  w Wi-Fi  b Bluetooth  q quit"), status)
             scr.refresh()
             time.sleep(0.06)
     finally:
@@ -764,11 +782,37 @@ def snapshot_json(w, sources):
     }
 
 
-def run_json(sources, interval):
+DEMO = [  # fictional sources for screenshots and tests: (kind, name, detail, sec, dbm)
+    ("wifi", "Studio", "5 GHz", "WPA3", -48), ("wifi", "Studio", "2.4 GHz", "WPA3", -55),
+    ("wifi", "Harbour Cafe", "2.4 GHz", "open", -71), ("wifi", "Station Free Wi-Fi", "5 GHz", "open", -83),
+    ("wifi", "Office-North", "5 GHz", "enterprise", -66), ("wifi", "Neighbour_42", "2.4 GHz", "WPA2", -74),
+    ("bt", "Headphones", "audio", "", -58), ("bt", "Keyboard", "keyboard", "", -62),
+    ("bt", "Apple (anonymous)", "probable phone", "", -77), ("bt", "Speaker", "audio", "", -81),
+]
+
+
+def demo_loop(w):
+    import random
+    rng = random.Random(7)
+    while not w.stop.is_set():
+        for i, (kind, name, detail, sec, dbm) in enumerate(DEMO):
+            v = dbm + rng.uniform(-2.5, 2.5)
+            fn = (lambda x: wifi_distance(x, 2437)) if kind == "wifi" else (lambda x: bt_distance(x, None))
+            w.put("%s:demo:%02d" % (kind[0], i), kind, name, detail, v, fn, sec)
+        w.phones = 1
+        w.status.update({"wifi": "demo", "bt": "demo", "fw": "demo"})
+        with w.lock:
+            w.refused = {("203.0.113.24", "tcp", "22", "wlan0", ""): [3, time.time() - 400, time.time() - 120]}
+        w.stop.wait(1.0)
+
+
+def run_json(sources, interval, demo=False):
     """One JSON object per line on stdout until stdin closes, SIGTERM, or a broken pipe."""
     w = World()
-    for name in sources:
+    for name in ([] if demo else sources):
         threading.Thread(target=LOOPS[name], args=(w,), daemon=True).start()
+    if demo:
+        threading.Thread(target=demo_loop, args=(w,), daemon=True).start()
     signal.signal(signal.SIGTERM, lambda *_: w.stop.set())
     try:
         while not w.stop.is_set():
@@ -791,10 +835,11 @@ def cli():
     p.add_argument("--sources", default="wifi,bt,phone,fw",
                    help="comma list among wifi, bt, phone, fw (default: all); --json only")
     p.add_argument("--interval", type=float, default=1.0, help="seconds between JSON lines (default 1)")
+    p.add_argument("--demo", action="store_true", help="fictional sources instead of the radios (--json only)")
     a = p.parse_args()
     if a.json:
         sources = [x for x in a.sources.split(",") if x in LOOPS]
-        run_json(sources, max(0.2, a.interval))
+        run_json(sources, max(0.2, a.interval), a.demo)
         return
     os.environ.setdefault("ESCDELAY", "25")
     curses.wrapper(main)
