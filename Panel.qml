@@ -40,6 +40,10 @@ Panel {
   }
 
   property bool toward: false
+  // "Toward me" shows the newest rows only: the panel grows with its content, an unbounded list ran
+  // past the screen. The rest is counted on a "+ N more" line.
+  readonly property int maxRefused: 8
+  readonly property int maxBtEvents: 6
 
   // Hunt: follow one source's signal while walking with the laptop (Enter or a click on a row).
   property int cursor: -1
@@ -539,7 +543,7 @@ Panel {
             font.pixelSize: Style.font.bodySmall
           }
           Repeater {
-            model: radar.refused
+            model: radar.refused.slice(0, root.maxRefused)
             delegate: Text {
               required property var modelData
               width: parent ? parent.width : 0
@@ -552,6 +556,14 @@ Panel {
               font.pixelSize: Style.font.bodySmall
             }
           }
+          Text {
+            visible: radar.refused.length > root.maxRefused
+            textFormat: Text.PlainText
+            text: strings.t("more").arg(radar.refused.length - root.maxRefused)
+            color: root.dim
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.caption
+          }
           Item { width: 1; height: Style.space(6) }
           Text {
             visible: radar.btEvents.length === 0
@@ -562,7 +574,7 @@ Panel {
             font.pixelSize: Style.font.bodySmall
           }
           Repeater {
-            model: radar.btEvents
+            model: radar.btEvents.slice(0, root.maxBtEvents)
             delegate: Text {
               required property var modelData
               width: parent ? parent.width : 0
@@ -573,6 +585,14 @@ Panel {
               font.family: root.fontFamily
               font.pixelSize: Style.font.bodySmall
             }
+          }
+          Text {
+            visible: radar.btEvents.length > root.maxBtEvents
+            textFormat: Text.PlainText
+            text: strings.t("more").arg(radar.btEvents.length - root.maxBtEvents)
+            color: root.dim
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.caption
           }
         }
       }

@@ -44,5 +44,6 @@
   "hunt.far": "loin",
   "hunt.near": "tout près",
   "hunt.peak": "▲ pic %1 dBm, il y a %2",
-  "hunt.hint": "Déplace-toi avec le portable : le signal monte quand tu t'approches, et le ▲ garde le meilleur endroit. Échap revient au radar."
+  "hunt.hint": "Déplace-toi avec le portable : le signal monte quand tu t'approches, et le ▲ garde le meilleur endroit. Échap revient au radar.",
+  "more": "+ %1 de plus"
 }

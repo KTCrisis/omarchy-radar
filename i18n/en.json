@@ -44,5 +44,6 @@
   "hunt.far": "far",
   "hunt.near": "very near",
   "hunt.peak": "▲ peak %1 dBm, %2 ago",
-  "hunt.hint": "Walk around with the laptop: the signal rises as you get closer, and the ▲ keeps the best spot so far. Esc returns to the radar."
+  "hunt.hint": "Walk around with the laptop: the signal rises as you get closer, and the ▲ keeps the best spot so far. Esc returns to the radar.",
+  "more": "+ %1 more"
 }
