@@ -4,7 +4,8 @@ import Quickshell.Io
 
 // State of the radar, read from `radar7 --json`. Two processes, both fixed argv:
 //   full   every source, one line a second, only while the panel is open (radios scan)
-//   watch  the firewall alone, one line every 5 s, while the panel is closed (no radio)
+//   watch  the firewall, and the Wi-Fi networks NetworkManager already knows (no scan
+//          request), one line every 5 s, while the panel is closed: enough for the bar icon
 // Every value from radar7 is bounded and type-checked before it reaches the UI.
 Item {
   id: root
@@ -15,6 +16,7 @@ Item {
   property var groups: []              // [{kind, name, members: [{key, detail, sec, dbm, dist, trend, angle}]}]
   property var refused: []             // [{src, proto, port, iface, docker, count, last}]
   property var btEvents: []            // [{time, device, what}]
+  property var twinAlerts: []          // [{name, reason}]: possible evil twins in the air now
   property var status: ({})
   property int phones: 0
   property bool ready: false           // a full line arrived since the panel opened
@@ -56,7 +58,9 @@ Item {
           angle: num(m.angle, 0, 7) || 0
         })
       }
-      if (ms.length) out.push({ kind: g.kind, name: str(g.name, 48), members: ms })
+      var reasons = ["open_twin", "enterprise_twin", "known_downgrade"]
+      var alert = g.alert && reasons.indexOf(g.alert.reason) >= 0 ? { reason: g.alert.reason } : null
+      if (ms.length) out.push({ kind: g.kind, name: str(g.name, 48), members: ms, alert: alert })
     }
     return out
   }
@@ -93,8 +97,12 @@ Item {
     var now = Date.now() / 1000, n = 0
     for (var i = 0; i < refused.length; i++) if (now - refused[i].last < 600) n += refused[i].count
     recentRefusals = n
+    var gs = cleanGroups(d.groups)
+    var tw = []
+    for (var k = 0; k < gs.length; k++) if (gs[k].alert) tw.push({ name: gs[k].name, reason: gs[k].alert.reason })
+    twinAlerts = tw
     if (!full) return
-    groups = cleanGroups(d.groups)
+    groups = gs
     btEvents = cleanEvents(d.bt_events)
     status = (d.status && typeof d.status === "object") ? d.status : ({})
     phones = num(d.phones, 0, 1000) || 0
@@ -114,7 +122,7 @@ Item {
   Process {
     id: watch
     running: root.watchFirewall && !root.active
-    command: [root.exe, "--json", "--sources", "fw", "--interval", "5"]
+    command: [root.exe, "--json", "--sources", "fw,wifi-passive", "--interval", "5"]
     stdout: SplitParser { onRead: function(data) { root.apply(data, false) } }
   }
 }

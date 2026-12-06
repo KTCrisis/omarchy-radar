@@ -5,7 +5,12 @@ Bluetooth devices, and the connections your firewall refused.
 
 ![The radar panel, in demo mode](preview.png)
 
-- **Bar icon**: turns red when ufw refused connections in the last 10 minutes.
+- **Bar icon**: turns red when a possible evil twin is in the air, or when ufw refused
+  connections in the last 10 minutes.
+- **Evil-twin warning**: a network name announced both open and protected, both enterprise
+  and shared-password, or weaker than the network of that name saved on this laptop (the
+  classic lure on public Wi-Fi). WPA2 beside WPA3 is the usual transition mode and is not
+  flagged. Nothing is stored: each check looks at what is in the air now.
 - **Panel**: an animated radar (Wi-Fi above the axis, Bluetooth below), the nearest sources
   with signal, rough distance, trend and security (open networks in the theme's warning
   colour), and **Toward me** (key `v`): refused connections and Bluetooth link changes.
@@ -48,8 +53,11 @@ All present on a stock Omarchy install:
 ## Behaviour and limits
 
 - The panel scans only while it is open: a Bluetooth discovery and a Wi-Fi scan every 12 s.
-  While it is closed, the plugin only follows the firewall in the kernel log (no radio); turn
-  that off in the plugin's settings (`watchFirewall`).
+  While it is closed, the plugin follows the firewall in the kernel log and reads the Wi-Fi
+  networks NetworkManager already knows, without asking for a scan (no extra radio use);
+  turn that off in the plugin's settings (`watchFirewall`).
+- Saved networks are read from NetworkManager's profiles (name and security type only,
+  never passwords) to spot a weaker copy of one of them.
 - Distances come from a log-distance path-loss model and are rough. One antenna gives no
   bearing: the angle of a blip inside its half of the radar means nothing.
 - Connections from a Tailscale tailnet are accepted by Tailscale's own rules before ufw, so
@@ -60,7 +68,7 @@ All present on a stock Omarchy install:
 
 `radar7.py` is both the terminal view and the plugin's data source:
 
-    radar7.py --json [--sources wifi,bt,phone,fw] [--interval 1] [--demo]
+    radar7.py --json [--sources wifi,wifi-passive,bt,phone,fw] [--interval 1] [--demo]
 
 one JSON object per line. `--demo` replaces the radios with fictional sources, for screenshots.
 

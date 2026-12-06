@@ -93,10 +93,12 @@ Panel {
     anchors.fill: parent
     bar: root.bar
     text: "\u{F0437}"
-    active: radar.recentRefusals > 0
-    tooltipText: strings.t("title") + "\n" + (radar.recentRefusals > 0
-      ? strings.tn("tooltip.refused", radar.recentRefusals).arg(Commons.I18n.formatNumber(radar.recentRefusals))
-      : strings.t("tooltip.quiet"))
+    active: radar.recentRefusals > 0 || radar.twinAlerts.length > 0
+    tooltipText: strings.t("title")
+      + (radar.twinAlerts.length > 0 ? "\n" + strings.t("twin.line").arg(radar.twinAlerts[0].name).arg(strings.t("twin." + radar.twinAlerts[0].reason)) : "")
+      + "\n" + (radar.recentRefusals > 0
+        ? strings.tn("tooltip.refused", radar.recentRefusals).arg(Commons.I18n.formatNumber(radar.recentRefusals))
+        : strings.t("tooltip.quiet"))
     onPressed: function(buttonCode) { root.toggle() }
   }
 
@@ -134,10 +136,26 @@ Panel {
             Text {
               textFormat: Text.PlainText
               text: "\u{F0437}"
-              color: radar.recentRefusals > 0 ? root.urgent : root.foreground
+              color: (radar.recentRefusals > 0 || radar.twinAlerts.length > 0) ? root.urgent : root.foreground
               font.family: root.fontFamily
               font.pixelSize: Style.font.display
             }
+          }
+        }
+
+        // ---------------------------------------------------------------- evil twins
+        Repeater {
+          model: radar.twinAlerts
+          delegate: Text {
+            required property var modelData
+            width: column.width
+            wrapMode: Text.WordWrap
+            textFormat: Text.PlainText
+            text: "⚠ " + strings.t("twin.line").arg(modelData.name).arg(strings.t("twin." + modelData.reason))
+            color: root.urgent
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.bodySmall
+            font.bold: true
           }
         }
 
@@ -183,7 +201,7 @@ Panel {
                 var x = cx + r * Math.cos(m.angle), y = cy + r * Math.sin(m.angle)
                 var diff = ((root.sweep - m.angle) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI)
                 var glow = root.animate ? 1 - Math.min(diff / Math.PI, 1) * 0.55 : 1
-                var col = grp.kind === "wifi" ? (m.sec === "open" ? root.warning : root.wifiColor) : root.btColor
+                var col = grp.kind === "wifi" ? (grp.alert ? root.urgent : (m.sec === "open" ? root.warning : root.wifiColor)) : root.btColor
                 ctx.fillStyle = Qt.rgba(col.r, col.g, col.b, glow)
                 ctx.beginPath()
                 if (grp.kind === "wifi") {
@@ -225,7 +243,8 @@ Panel {
               height: nameText.implicitHeight
               readonly property var best: modelData.members[0]
               readonly property bool open: root.isOpen(modelData)
-              readonly property color tint: modelData.kind === "wifi" ? (open ? root.warning : root.wifiColor) : root.btColor
+              readonly property bool twin: modelData.alert !== null && modelData.alert !== undefined
+              readonly property color tint: modelData.kind === "wifi" ? (twin ? root.urgent : (open ? root.warning : root.wifiColor)) : root.btColor
               Text {
                 id: nameText
                 textFormat: Text.PlainText
@@ -241,9 +260,11 @@ Panel {
                 textFormat: Text.PlainText
                 x: parent.width * 0.58
                 width: parent.width * 0.18
-                text: modelData.kind === "wifi" ? (parent.open ? "⚠ " + strings.t("open") : (best.sec === "enterprise" ? strings.t("enterprise") : best.sec)) : best.detail
+                text: modelData.kind === "wifi"
+                      ? (parent.twin ? "⚠ " + strings.t("twin") : (parent.open ? "⚠ " + strings.t("open") : (best.sec === "enterprise" ? strings.t("enterprise") : best.sec)))
+                      : best.detail
                 elide: Text.ElideRight
-                color: parent.open ? root.warning : root.dim
+                color: parent.twin ? root.urgent : (parent.open ? root.warning : root.dim)
                 font.family: root.fontFamily
                 font.pixelSize: Style.font.caption
               }

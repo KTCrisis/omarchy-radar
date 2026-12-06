@@ -1,7 +1,10 @@
 {
   "title": "Radar",
   "tooltip.quiet": "Nothing refused in the last 10 minutes",
-  "tooltip.refused": { "one": "%1 connection refused in the last 10 minutes", "other": "%1 connections refused in the last 10 minutes" },
+  "tooltip.refused": {
+    "one": "%1 connection refused in the last 10 minutes",
+    "other": "%1 connections refused in the last 10 minutes"
+  },
   "meta": "%1 Wi-Fi · %2 Bluetooth · %3 refused",
   "scanning": "Listening…",
   "missing": "radar7.py could not start (python-dbus missing?)",
@@ -16,7 +19,20 @@
   "refused.row": "%1 ago · %2 → %3 %4 ×%5",
   "bt.none": "No Bluetooth link change since the panel opened",
   "bt.row": "%1 ago · %2 %3",
-  "phones": { "one": "≈ %1 phone nearby", "other": "≈ %1 phones nearby" },
-  "ago.s": "%1 s", "ago.min": "%1 min", "ago.h": "%1 h",
-  "bt.connected": "connected", "bt.disconnected": "disconnected", "bt.paired": "paired", "bt.unpaired": "unpaired"
+  "phones": {
+    "one": "≈ %1 phone nearby",
+    "other": "≈ %1 phones nearby"
+  },
+  "ago.s": "%1 s",
+  "ago.min": "%1 min",
+  "ago.h": "%1 h",
+  "bt.connected": "connected",
+  "bt.disconnected": "disconnected",
+  "bt.paired": "paired",
+  "bt.unpaired": "unpaired",
+  "twin": "twin",
+  "twin.line": "Possible evil twin: %1, %2",
+  "twin.open_twin": "open copy of a protected network",
+  "twin.enterprise_twin": "shared-password copy of an enterprise network",
+  "twin.known_downgrade": "weaker than your saved network"
 }

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.ktcrisis.radar",
   "name": "Radar",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "flux7art",
   "license": "MIT",
   "description": "What broadcasts around this laptop: Wi-Fi networks and their security, Bluetooth devices, and the connections the firewall refused. Reads radar7 --json; scans only while the panel is open.",
@@ -19,8 +19,8 @@
       {
         "key": "watchFirewall",
         "type": "boolean",
-        "label": "Watch the firewall while the panel is closed",
-        "description": "Follows the kernel log for connections ufw refused, so the bar icon can turn red. Cheap: no scan, no radio.",
+        "label": "Watch the firewall and known Wi-Fi while the panel is closed",
+        "description": "Follows the kernel log for connections ufw refused and reads the networks NetworkManager already knows, so the bar icon can turn red. Cheap: no scan request.",
         "defaultValue": true
       }
     ]
