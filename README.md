@@ -15,3 +15,14 @@ inside a half means nothing.
 
 Needs python-dbus. Linux with NetworkManager and BlueZ; `adb` for the phone; the kernel log
 readable by the user (group wheel or systemd-journal) for the firewall view.
+
+## Omarchy plugin
+
+`omarchy-plugin/` is the bar widget and panel `flux7.radar`, linked into place:
+
+    ln -s ~/flux7/radar/omarchy-plugin ~/.config/omarchy/plugins/flux7.radar
+    omarchy bar put flux7.radar --before omarchy.network
+
+It runs `radar7 --json` (every source) only while its panel is open, and `radar7 --json
+--sources fw` (firewall only, no radio) while it is closed, so the icon can turn red when
+connections were refused in the last 10 minutes.
