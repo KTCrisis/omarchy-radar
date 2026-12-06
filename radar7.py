@@ -261,8 +261,8 @@ def bt_loop(w):
                     was = state.get(addr)
                     if was is not None and now_state != was:
                         label = str(d.get("Name", d.get("Alias", addr)))
-                        what = ("connecté" if now_state[0] else "déconnecté") if now_state[0] != was[0] else \
-                               ("appairé" if now_state[1] else "appairage retiré")
+                        what = ("connected" if now_state[0] else "disconnected") if now_state[0] != was[0] else \
+                               ("paired" if now_state[1] else "unpaired")
                         with w.lock:
                             w.bt_events.append((time.time(), label, what))
                             w.bt_events = w.bt_events[-50:]
@@ -582,6 +582,9 @@ def draw_hunt(scr, s, H, W, hist):
         curses.color_pair(C_DIM))
 
 
+BT_WHAT = {"connected": "connecté", "disconnected": "déconnecté", "paired": "appairé", "unpaired": "appairage retiré"}
+
+
 def ago(ts):
     d = max(0, time.time() - ts)
     return "%d s" % d if d < 90 else ("%d min" % (d / 60) if d < 5400 else "%d h" % (d / 3600))
@@ -613,7 +616,7 @@ def draw_toward(scr, w, H, W):
     if not events:
         put(scr, y, 4, "rien depuis le lancement de radar7", curses.color_pair(C_DIM))
     for ts, dev, what in events[: max(0, H - y - 3)]:
-        put(scr, y, 4, ("%-8s %-30s %s" % (ago(ts), dev[:30], what))[: W - 6], curses.color_pair(C_SEL))
+        put(scr, y, 4, ("%-8s %-30s %s" % (ago(ts), dev[:30], BT_WHAT.get(what, what)))[: W - 6], curses.color_pair(C_SEL))
         y += 1
 
 
